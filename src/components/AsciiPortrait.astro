@@ -1,0 +1,309 @@
+---
+interface Props {
+  src?: string;
+  class?: string;
+}
+const { src = "/quokka.png", class: className = "" } = Astro.props;
+---
+
+<canvas
+  data-ascii-portrait
+  data-xray="components/AsciiPortrait.astro"
+  data-src={src}
+  class:list={["simulation-container", className]}
+  style="cursor: crosshair; transform-origin: bottom; touch-action: pan-y; color: var(--foreground);"></canvas>
+
+<script>
+  let cleanup: (() => void) | null = null;
+
+  function calculateSize(w: number) {
+    return w <= 480 ? 200 : 220;
+  }
+
+  function initAsciiPortrait() {
+    if (cleanup) {
+      cleanup();
+      cleanup = null;
+    }
+
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "canvas[data-ascii-portrait]",
+    );
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const src = canvas.dataset.src || "/quokka.png";
+    const chars = " .:-=+*#%@".split("");
+
+    const mouse = { x: -1000, y: -1000, active: false };
+    const mouseTarget = { x: -1000, y: -1000 };
+    // Where the reader is pointing, -1..1 from the face: the head turns that way
+    const look = { x: 0, y: 0 };
+    const lookTarget = { x: 0, y: 0 };
+    let particles: any[] = [];
+    let startTime = 0;
+    let dataReady = false;
+    let animationId = 0;
+    let lastActive = 0;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    let size = calculateSize(window.innerWidth);
+
+    // Glyph color follows the theme's foreground (auto dark/light).
+    let glyphColor = getComputedStyle(canvas).color || "rgb(100,255,218)";
+    const themeObserver = new MutationObserver(() => {
+      glyphColor = getComputedStyle(canvas).color;
+      wake();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
+    function setupCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      canvas!.style.width = size + "px";
+      canvas!.style.height = size + "px";
+      canvas!.width = size * dpr;
+      canvas!.height = size * dpr;
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function processImage(img: HTMLImageElement, targetSize: number) {
+      const offscreen = document.createElement("canvas");
+      const offCtx = offscreen.getContext("2d")!;
+      offscreen.width = targetSize;
+      offscreen.height = targetSize;
+
+      const scale = 0.9;
+      const imgAspect = img.width / img.height;
+      let drawHeight = targetSize * scale;
+      let drawWidth = drawHeight * imgAspect;
+      if (drawWidth > targetSize * scale) {
+        drawWidth = targetSize * scale;
+        drawHeight = drawWidth / imgAspect;
+      }
+      const offsetX = (targetSize - drawWidth) / 2;
+      const offsetY = targetSize - drawHeight; // sits on the bottom edge
+
+      offCtx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+      const pixels = offCtx.getImageData(0, 0, targetSize, targetSize).data;
+
+      const raw: any[] = [];
+      const fontSize = 4;
+      const colGap = fontSize * 0.7;
+      const rowGap = fontSize * 1.1;
+
+      for (let y = 0; y < targetSize; y += rowGap) {
+        for (let x = 0; x < targetSize; x += colGap) {
+          const i = (Math.floor(y) * targetSize + Math.floor(x)) * 4;
+          const a = pixels[i + 3];
+          if (a > 128) {
+            const raw01 =
+              (pixels[i] + pixels[i + 1] + pixels[i + 2]) / (3 * 255);
+            // Fur is all midtones: stretch the contrast so the face reads
+            const t = Math.min(1, Math.max(0, (raw01 - 0.08) / 0.6));
+            const brightness = t * t * (3 - 2 * t);
+            raw.push({
+              x: Number(x.toFixed(1)),
+              y: Number(y.toFixed(1)),
+              brightness,
+            });
+          }
+        }
+      }
+      return raw;
+    }
+
+    function buildParticles() {
+      const img = new Image();
+      img.src = src;
+      img.onload = () => {
+        const raw = processImage(img, size);
+        particles = raw.map((p) => ({
+          x: p.x + (reduce ? 0 : (Math.random() - 0.5) * 400),
+          y: p.y + (reduce ? 0 : (Math.random() - 0.5) * 400),
+          targetX: p.x,
+          targetY: p.y,
+          vx: 0,
+          vy: 0,
+          brightness: p.brightness,
+          currentAlpha: 0,
+          delay: Math.random() * 0.4,
+          shimmer: Math.random() * Math.PI * 2,
+        }));
+        dataReady = true;
+        // Reduced motion: skip straight to the settled portrait
+        startTime = performance.now() - (reduce ? 10000 : 0);
+        lastActive = 0;
+        wake();
+      };
+    }
+
+    function wake() {
+      if (!animationId) animationId = requestAnimationFrame(draw);
+    }
+
+    function draw() {
+      animationId = 0;
+      ctx!.clearRect(0, 0, size, size);
+      if (!dataReady || !particles.length) return;
+
+      const elapsed = (performance.now() - startTime) / 1000;
+      if (mouse.active) lastActive = elapsed;
+      // Once everything has settled, stop drawing until the next interaction
+      if (elapsed - lastActive < 6) wake();
+      mouse.x += (mouseTarget.x - mouse.x) * 0.15;
+      mouse.y += (mouseTarget.y - mouse.y) * 0.15;
+      look.x += (lookTarget.x - look.x) * 0.12;
+      look.y += (lookTarget.y - look.y) * 0.12;
+
+      const fontSize = 4;
+      ctx!.font = `bold ${fontSize}px monospace`;
+      ctx!.textAlign = "center";
+      ctx!.textBaseline = "middle";
+      ctx!.fillStyle = glyphColor;
+      // Dense glyphs are ink on white paper, but light on a dark page
+      const dark = document.documentElement.classList.contains("dark");
+
+      for (const p of particles) {
+        const t = elapsed - p.delay;
+        if (t < 0) continue;
+        const density = dark ? p.brightness : 1 - p.brightness;
+
+        const fadeProgress = Math.min(t / 1.5, 1);
+        const easedFade = 1 - Math.pow(1 - fadeProgress, 2);
+        const isActive = mouse.active || t < 3.0;
+        const shimmer = isActive ? Math.sin(elapsed * 2 + p.shimmer) * 0.1 : 0;
+        p.currentAlpha = Math.max(0, (0.55 + density * 0.45) * easedFade + shimmer);
+
+        const moveProgress = Math.min(t / 2.5, 1);
+        const easedMove = 1 - Math.pow(1 - moveProgress, 3);
+
+        if (mouse.active) {
+          const dx = p.x - mouse.x;
+          const dy = p.y - mouse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const maxDist = size * 0.2;
+          if (dist < maxDist && dist > 0) {
+            const force = (1 - dist / maxDist) * 4;
+            p.vx += (dx / dist) * force;
+            p.vy += (dy / dist) * force;
+          }
+        }
+
+        // The middle of the face swings furthest, the outline barely moves
+        const turn =
+          10 *
+          Math.max(
+            0,
+            1 -
+              Math.hypot(p.targetX - size * 0.52, p.targetY - size * 0.6) /
+                (size * 0.45),
+          );
+        const dxt = p.targetX + look.x * turn - p.x;
+        const dyt = p.targetY + look.y * turn - p.y;
+        const pull = 0.01 + easedMove * 0.08;
+        p.vx += dxt * pull;
+        p.vy += dyt * pull;
+
+        if (isActive) {
+          p.vx += Math.sin(elapsed * 0.5 + p.targetY * 0.1) * 0.15;
+          p.vy += Math.cos(elapsed * 0.5 + p.targetX * 0.1) * 0.15;
+          p.vx *= 0.92;
+          p.vy *= 0.92;
+        } else {
+          p.vx *= 0.85;
+          p.vy *= 0.85;
+          if (t > 4.0 && Math.abs(dxt) < 0.01 && Math.abs(dyt) < 0.01) {
+            p.x += dxt;
+            p.y += dyt;
+            p.vx = 0;
+            p.vy = 0;
+          }
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+
+        ctx!.globalAlpha = Math.min(1, p.currentAlpha);
+        ctx!.fillText(
+          chars[Math.floor(density * (chars.length - 1))],
+          p.x,
+          p.y,
+        );
+      }
+      ctx!.globalAlpha = 1;
+    }
+
+    const handleMove = (e: PointerEvent) => {
+      const rect = canvas!.getBoundingClientRect();
+      mouseTarget.x = e.clientX - rect.left;
+      mouseTarget.y = e.clientY - rect.top;
+      mouse.active = true;
+      wake();
+    };
+    const handleLook = (e: PointerEvent) => {
+      if (!dataReady) return;
+      const rect = canvas!.getBoundingClientRect();
+      const toward = (d: number) => Math.max(-1, Math.min(1, d / 300));
+      lookTarget.x = toward(e.clientX - rect.left - rect.width / 2);
+      lookTarget.y = toward(e.clientY - rect.top - rect.height * 0.6);
+      lastActive = (performance.now() - startTime) / 1000;
+      wake();
+    };
+    const handleHop = () => {
+      if (reduce) return;
+      canvas!.animate(
+        [
+          { transform: "none", easing: "ease-out" },
+          { transform: "scale(1.06, 0.9)", offset: 0.15, easing: "ease-out" },
+          { transform: "translateY(-26px) scale(0.97, 1.04)", offset: 0.5, easing: "ease-in" },
+          { transform: "scale(1.06, 0.92)", offset: 0.85, easing: "ease-out" },
+          { transform: "none" },
+        ],
+        { duration: 520 },
+      );
+    };
+    const handleLeave = () => {
+      mouse.active = false;
+      mouseTarget.x = -1000;
+      mouseTarget.y = -1000;
+    };
+    const handleResize = () => {
+      const next = calculateSize(window.innerWidth);
+      if (next === size) return;
+      size = next;
+      dataReady = false;
+      setupCanvas();
+      buildParticles();
+    };
+
+    if (!reduce) {
+      canvas.addEventListener("pointermove", handleMove);
+      canvas.addEventListener("pointerleave", handleLeave);
+      canvas.addEventListener("pointercancel", handleLeave);
+      window.addEventListener("pointermove", handleLook);
+    }
+    window.addEventListener("resize", handleResize);
+    document.addEventListener("quokka:hop", handleHop);
+
+    setupCanvas();
+    buildParticles();
+
+    cleanup = () => {
+      cancelAnimationFrame(animationId);
+      themeObserver.disconnect();
+      canvas.removeEventListener("pointermove", handleMove);
+      canvas.removeEventListener("pointerleave", handleLeave);
+      canvas.removeEventListener("pointercancel", handleLeave);
+      window.removeEventListener("pointermove", handleLook);
+      window.removeEventListener("resize", handleResize);
+      document.removeEventListener("quokka:hop", handleHop);
+    };
+  }
+
+  document.addEventListener("astro:page-load", initAsciiPortrait);
+</script>

@@ -1,0 +1,142 @@
+---
+// Copy that does what it says. "[current](clock)" marks a word and its act.
+interface Props {
+  text: string;
+}
+const parts = [...Astro.props.text.matchAll(/\[(.+?)\]\((\w+)\)|[^[]+/g)].map(
+  ([plain, word, act]) => ({ plain, word, act }),
+);
+---
+
+{
+  parts.map(({ plain, word, act }) =>
+    act ? (
+      <button type="button" class="act" data-act={act}><span class="sr-only">{word}</span><span class="face" aria-hidden="true">{word}</span></button>
+    ) : (
+      plain
+    ),
+  )
+}
+
+<script>
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const NOISE = "#%@*+=:;/<>{}";
+
+  /** Each act plays on the word's visible face and returns how to end it. */
+  type Act = (face: HTMLElement, word: string) => () => void;
+
+  const ACTS: Record<string, Act> = {
+    clock(face) {
+      const tick = () => {
+        face.textContent = new Date().toLocaleTimeString("en-GB");
+      };
+      tick();
+      face.classList.add("is-clock");
+      const timer = setInterval(tick, 250);
+      return () => {
+        clearInterval(timer);
+        face.classList.remove("is-clock");
+      };
+    },
+    decode(face, word) {
+      if (reduce.matches) return () => {};
+      let step = 0;
+      const timer = setInterval(() => {
+        const solved = Math.floor(step++ / 3);
+        face.textContent = [...word]
+          .map((char, i) =>
+            i < solved ? char : NOISE[Math.floor(Math.random() * NOISE.length)],
+          )
+          .join("");
+        if (solved >= word.length) clearInterval(timer);
+      }, 35);
+      return () => clearInterval(timer);
+    },
+    load(face) {
+      if (reduce.matches) return () => {};
+      face.classList.add("is-loading");
+      const timer = setTimeout(() => face.classList.remove("is-loading"), 700);
+      return () => {
+        clearTimeout(timer);
+        face.classList.remove("is-loading");
+      };
+    },
+    hop() {
+      document.dispatchEvent(new Event("quokka:hop"));
+      return () => {};
+    },
+  };
+
+  let end = () => {};
+
+  function play(button: HTMLElement) {
+    end();
+    const face = button.querySelector<HTMLElement>(".face")!;
+    const word = face.textContent!;
+    // Hold the word's width so the sentence around it doesn't move
+    face.style.width = `${face.offsetWidth}px`;
+    const stop = ACTS[button.dataset.act!](face, word);
+    end = () => {
+      stop();
+      face.textContent = word;
+      face.style.width = "";
+      end = () => {};
+    };
+  }
+
+  const actOf = (e: Event) =>
+    (e.target as Element).closest?.<HTMLElement>("[data-act]");
+
+  document.addEventListener("pointerover", (e) => {
+    const button = actOf(e);
+    if (e.pointerType === "mouse" && button && !button.contains(e.relatedTarget as Node))
+      play(button);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const button = actOf(e);
+    if (e.pointerType === "mouse" && button && !button.contains(e.relatedTarget as Node))
+      end();
+  });
+  // Tap or keyboard: there is no "leave", so the word returns by itself
+  let timer: ReturnType<typeof setTimeout>;
+  document.addEventListener("click", (e) => {
+    const button = actOf(e);
+    if (!button) return;
+    play(button);
+    clearTimeout(timer);
+    if (!button.matches(":hover") || matchMedia("(hover: none)").matches)
+      timer = setTimeout(() => end(), 2500);
+  });
+  document.addEventListener("astro:before-swap", () => end());
+</script>
+
+<style>
+  .act {
+    font: inherit;
+    cursor: pointer;
+  }
+  .face {
+    display: inline-block;
+    text-align: center;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline dotted 1.5px var(--muted-foreground);
+    text-underline-offset: 0.25em;
+  }
+  .act:hover .face {
+    text-decoration-color: currentColor;
+  }
+  .face.is-clock {
+    letter-spacing: -0.07em;
+  }
+  .face.is-loading {
+    color: transparent;
+    background: var(--border);
+    animation: pulse 0.7s ease-in-out;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+</style>

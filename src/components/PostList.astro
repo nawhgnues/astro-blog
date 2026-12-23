@@ -1,0 +1,79 @@
+---
+import { formatDate, postLang, type Post } from "@/lib/posts";
+
+interface Props {
+  posts: Post[];
+  /** Leave the year out where a heading already gives it */
+  shortDate?: boolean;
+}
+const { posts, shortDate = false } = Astro.props;
+---
+
+<ul>
+  {
+    posts.map((post) => (
+      <li>
+        <a class="post" href={`/blog/${post.slug}`}>
+          <div lang={postLang(post.data.title + post.data.description)}>
+            <h3 data-title={post.data.title}>
+              <span transition:name={`post-${post.slug}`}>{post.data.title}</span>
+            </h3>
+            <p>{post.data.description}</p>
+          </div>
+          <time datetime={post.data.publishedDate.toISOString()}>
+            {formatDate(post.data.publishedDate).slice(shortDate ? 5 : 0)}
+          </time>
+        </a>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  li + li {
+    margin-top: 1.4rem;
+  }
+  .post {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1.5rem;
+    transition: opacity 0.25s;
+  }
+  /* Pointing at one post quiets the others */
+  :global(main:has(.post:is(:hover, :focus-visible))) .post:not(:hover, :focus-visible) {
+    opacity: 0.35;
+  }
+  h3 {
+    display: grid;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.75;
+  }
+  h3 span,
+  h3::before {
+    grid-area: 1 / 1;
+  }
+  h3 span {
+    transition: font-weight 0.3s var(--out);
+  }
+  /* Holds the space of the heavy cut, so rows don't jump on hover */
+  h3::before {
+    content: attr(data-title) / "";
+    font-weight: 800;
+    visibility: hidden;
+  }
+  .post:is(:hover, :focus-visible) h3 span {
+    font-weight: 800;
+  }
+  p,
+  time {
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    color: var(--muted-foreground);
+  }
+  time {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

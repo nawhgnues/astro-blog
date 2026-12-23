@@ -1,0 +1,281 @@
+---
+// A lens that inverts the page and shows the source that drew it.
+// An element names its file with data-xray="components/Elastic.astro".
+---
+
+<div class="xray" aria-hidden="true"></div>
+<div class="xray-label" aria-hidden="true"></div>
+
+<script>
+  const FILES = import.meta.glob<string>(
+    "/src/{components,layouts,pages}/*.astro",
+    { query: "?raw", import: "default" },
+  );
+  const LENS = 46;
+  const DOT = 13;
+  const HOLD_MS = 260;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let introPlayed = false;
+  let hasHeld = false;
+
+  function setup(layer: HTMLElement, label: HTMLElement): () => void {
+    const abort = new AbortController();
+    const { signal } = abort;
+    const root = document.documentElement;
+
+    const regions = [...document.querySelectorAll<HTMLElement>("[data-xray]")].map(
+      (el) => {
+        const file = el.dataset.xray!;
+        const code = document.createElement("pre");
+        FILES[`/src/${file}`]().then((source) => {
+          // Without blank lines and notes to self, so the lens always lands on code
+          code.textContent = source
+            .replace(/<!--[^]*?-->/g, "")
+            .replace(/^\s*\n/gm, "");
+        });
+        return { el, file, code, top: 0 };
+      },
+    );
+    layer.replaceChildren(...regions.map((r) => r.code));
+
+    // Each file fills the page from its element down to the next one
+    function layout() {
+      const height = document.body.offsetHeight;
+      layer.style.height = `${height}px`;
+      regions.forEach((r) => {
+        r.top = r.el.getBoundingClientRect().top + scrollY;
+      });
+      regions.sort((a, b) => a.top - b.top);
+      regions.forEach((r, i) => {
+        const end = regions[i + 1]?.top ?? height;
+        r.code.style.top = `${r.top}px`;
+        r.code.style.height = `${end - r.top}px`;
+      });
+    }
+    const resize = new ResizeObserver(layout);
+    resize.observe(document.body);
+
+    const goal = { x: 0, y: 0, r: 0 };
+    const lens = { x: 0, y: 0, r: 0 };
+    let follow = 16;
+    // Full size only on the portrait and title; over text it is a dot, out of the way
+    let onArt = false;
+    const restSize = () => (onArt ? LENS : DOT);
+    let raf = 0;
+    let last = 0;
+
+    function paint() {
+      const { x, y, r } = lens;
+      layer.style.visibility = r > 0 ? "visible" : "hidden";
+      layer.style.clipPath = `circle(${r}px at ${x}px ${y + scrollY}px)`;
+
+      label.style.opacity = (onArt && goal.r > 0) || goal.r > LENS ? "1" : "0";
+      const half = label.offsetWidth / 2 + 8;
+      const below = y + LENS + 28 < innerHeight;
+      label.style.transform = `translate(calc(${Math.max(half, Math.min(root.clientWidth - half, x))}px - 50%), calc(${y + (below ? LENS : -LENS)}px - 50%))`;
+      const file = regions.findLast((region) => region.top <= y + scrollY)?.file;
+      const text = `${file?.split("/").at(-1)}${hasHeld ? "" : ", hold to see it all"}`;
+      if (label.textContent !== text) label.textContent = text;
+    }
+
+    function frame(now: number) {
+      raf = 0;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const approach = (key: "x" | "y" | "r", speed: number) => {
+        const left = goal[key] - lens[key];
+        lens[key] =
+          reduce.matches || Math.abs(left) < 0.5
+            ? goal[key]
+            : lens[key] + left * (1 - Math.exp(-dt * speed));
+        return lens[key] !== goal[key];
+      };
+      const moving = [
+        approach("x", follow),
+        approach("y", follow),
+        approach("r", goal.r > LENS ? 4 : 10),
+      ].some(Boolean);
+      paint();
+      if (moving) wake();
+    }
+    function wake() {
+      if (raf || signal.aborted) return;
+      if (performance.now() - last > 50) last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function moveTo(x: number, y: number) {
+      if (lens.r === 0) Object.assign(lens, { x, y });
+      Object.assign(goal, { x, y });
+      if (goal.r <= LENS) goal.r = restSize();
+      wake();
+    }
+    function hide() {
+      goal.r = 0;
+      wake();
+    }
+
+    let intro: ReturnType<typeof setTimeout>[] = [];
+    function stopIntro() {
+      intro.forEach(clearTimeout);
+      intro = [];
+      follow = 16;
+    }
+
+    let holdTimer: ReturnType<typeof setTimeout>;
+    let touching = false;
+    const down = { x: 0, y: 0 };
+
+    function release() {
+      clearTimeout(holdTimer);
+      if (goal.r > LENS) {
+        goal.r = restSize();
+        root.style.userSelect = "";
+        // Letting go of a hold is not a click
+        const swallow = (e: Event) => e.stopImmediatePropagation();
+        addEventListener("click", swallow, { capture: true });
+        setTimeout(() => removeEventListener("click", swallow, true));
+      }
+      wake();
+    }
+
+    const on = <K extends keyof DocumentEventMap>(
+      type: K,
+      listener: (e: DocumentEventMap[K]) => void,
+    ) => document.addEventListener(type, listener, { signal });
+
+    on("pointermove", (e) => {
+      if (e.pointerType !== "mouse" && !touching) return;
+      stopIntro();
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)
+        clearTimeout(holdTimer);
+      onArt = !!(e.target as Element).closest?.("canvas, .elastic");
+      moveTo(e.clientX, e.clientY);
+    });
+    on("pointerdown", (e) => {
+      const target = e.target as Element;
+      if (e.button !== 0 || target.closest("a, button:not(.elastic)")) return;
+      // A finger has no hover, so it only opens the lens on the portrait and title
+      touching = e.pointerType !== "mouse";
+      if (touching && !target.closest("canvas, .elastic")) {
+        touching = false;
+        return;
+      }
+      stopIntro();
+      onArt = !!target.closest("canvas, .elastic");
+      moveTo(e.clientX, e.clientY);
+      Object.assign(down, { x: e.clientX, y: e.clientY });
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        hasHeld = true;
+        root.style.userSelect = "none";
+        goal.r = Math.hypot(innerWidth, innerHeight);
+        wake();
+      }, HOLD_MS);
+    });
+    for (const type of ["pointerup", "pointercancel"] as const)
+      on(type, () => {
+        release();
+        if (touching) hide();
+        touching = false;
+      });
+    root.addEventListener(
+      "pointerleave",
+      (e) => {
+        if (e.pointerType !== "mouse") return;
+        release();
+        hide();
+      },
+      { signal },
+    );
+    addEventListener("scroll", () => lens.r > 0 && paint(), {
+      passive: true,
+      signal,
+    });
+
+    // Once per visit the lens crosses the quokka by itself, so people know it's there
+    const portrait = document.querySelector("canvas[data-ascii-portrait]");
+    const title = document.querySelector(".elastic");
+    if (portrait && title && !introPlayed && !reduce.matches) {
+      introPlayed = true;
+      const at = (el: Element, fx: number, fy: number) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        moveTo(left + width * fx, top + height * fy);
+      };
+      intro = [
+        setTimeout(() => {
+          follow = 3;
+          onArt = true;
+          at(portrait, 0.5, 0.35);
+        }, 2200),
+        setTimeout(() => at(title, 0.8, 0.4), 3300),
+        setTimeout(hide, 4900),
+        setTimeout(stopIntro, 5600),
+      ];
+    }
+
+    return () => {
+      release();
+      stopIntro();
+      abort.abort();
+      resize.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }
+
+  let cleanup = () => {};
+  document.addEventListener("astro:page-load", () => {
+    cleanup();
+    const layer = document.querySelector<HTMLElement>(".xray");
+    const label = document.querySelector<HTMLElement>(".xray-label");
+    cleanup = layer && label ? setup(layer, label) : () => {};
+  });
+  document.addEventListener("astro:before-swap", () => cleanup());
+</script>
+
+<style is:global>
+  .xray {
+    position: absolute;
+    z-index: 60;
+    top: 0;
+    left: 0;
+    width: 100%;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+    /* White inverts the page beneath it, grey lets the code show through */
+    mix-blend-mode: difference;
+    background: #fff;
+    color: #888;
+  }
+  .xray pre {
+    position: absolute;
+    inset-inline: var(--gutter);
+    overflow: hidden;
+    columns: 60ch;
+    column-gap: 3ch;
+    column-fill: auto;
+    font: 0.6875rem / 1rem ui-monospace, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .xray-label {
+    position: fixed;
+    z-index: 61;
+    top: 0;
+    left: 0;
+    padding: 0.1rem 0.5rem;
+    opacity: 0;
+    pointer-events: none;
+    background: var(--tongue);
+    color: #000;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    transition: opacity 0.15s;
+  }
+  @media print {
+    .xray,
+    .xray-label {
+      display: none;
+    }
+  }
+</style>

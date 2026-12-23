@@ -1,0 +1,58 @@
+---
+// Clicking knocks loose a few of the characters the quokka is made of.
+---
+
+<script>
+  const GLYPHS = "@%#*+=-:.";
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let streak = 0;
+  let last = 0;
+
+  document.addEventListener("click", (e) => {
+    if (e.detail === 0 || reduce.matches) return; // keyboard clicks have no position
+
+    streak = e.timeStamp - last < 450 ? streak + 1 : 0;
+    last = e.timeStamp;
+    const count = Math.min(6 + streak * 3, 24);
+
+    for (let i = 0; i < count; i++) {
+      const glyph = document.createElement("span");
+      glyph.className = "click-fx";
+      glyph.ariaHidden = "true";
+      glyph.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      glyph.style.left = `${e.clientX}px`;
+      glyph.style.top = `${e.clientY}px`;
+      document.body.append(glyph);
+
+      const angle = ((i + Math.random() * 0.6) / count) * Math.PI * 2;
+      const reach = 18 + Math.random() * 16 + Math.min(streak, 6) * 5;
+      const x = Math.cos(angle) * reach;
+      const y = Math.sin(angle) * reach;
+      glyph.animate(
+        [
+          { transform: "translate(-50%, -50%)", opacity: 1 },
+          {
+            transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`,
+            opacity: 1,
+            offset: 0.45,
+            easing: "ease-in",
+          },
+          {
+            transform: `translate(calc(-50% + ${x * 1.15}px), calc(-50% + ${y + 16}px))`,
+            opacity: 0,
+          },
+        ],
+        { duration: 480 + Math.random() * 160, easing: "cubic-bezier(0.1, 0.8, 0.3, 1)" },
+      ).onfinish = () => glyph.remove();
+    }
+  });
+</script>
+
+<style is:global>
+  .click-fx {
+    position: fixed;
+    z-index: 50;
+    pointer-events: none;
+    font: bold 0.75rem / 1 ui-monospace, monospace;
+  }
+</style>

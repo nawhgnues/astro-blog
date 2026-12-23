@@ -1,36 +1,18 @@
 ---
-import { getCollection } from "astro:content";
 import RootLayout from "@/layouts/RootLayout.astro";
+import Elastic from "@/components/Elastic.astro";
+import XRay from "@/components/XRay.astro";
+import PostsByYear from "@/components/PostsByYear.astro";
+import { getPostsNewestFirst } from "@/lib/posts";
 
-const allPosts = (await getCollection("blog")).sort(
-  (a, b) =>
-    new Date(b.data.publishedDate).getTime() -
-    new Date(a.data.publishedDate).getTime()
-);
+const posts = await getPostsNewestFirst();
 ---
 
 <RootLayout content={{ title: "blog | nawhgnues" }}>
-  <ul class="flex flex-col w-full gap-3">
-    {
-      allPosts.map((post) => (
-        <li class="flex flex-col min-w-80 transition-all hover:bg-slate-50 dark:hover:bg-neutral-900 p-3 gap-3">
-          <a href={`/blog/${post.slug}`} class="flex flex-col gap-1">
-            <div class="text-xl">{post.data.title}</div>
-            <div class="text-sm">{post.data.description}</div>
-          </a>
-
-          <div class="flex gap-2 mt-2">
-            {post.data.tags?.map((tag: string) => (
-              <a
-                href={`/blog/tag/${tag}`}
-                class="text-xs transition-all hover:text-slate-800 dark:hover:text-slate-300 underline"
-              >
-                #{tag}
-              </a>
-            ))}
-          </div>
-        </li>
-      ))
-    }
-  </ul>
+  <h1>
+    <span class="sr-only">blog</span>
+    <Elastic text="blog" />
+  </h1>
+  <PostsByYear posts={posts} />
+  <XRay />
 </RootLayout>

@@ -1,0 +1,35 @@
+---
+// How long this page took for this visitor, measured in their own browser.
+---
+
+<p data-load-time></p>
+
+<script>
+  /** [slower than this many seconds, remark] */
+  const REMARKS: [number, string][] = [
+    [2.5, "Blame the wifi."],
+    [1, "I've seen worse."],
+    [0.4, "Still under a second."],
+    [0.1, "About a blink."],
+    [0, "Faster than a blink."],
+  ];
+
+  document.addEventListener("astro:page-load", () => {
+    const line = document.querySelector("[data-load-time]");
+    if (!line) return;
+    // RootLayout marks the start of each in-site navigation; a first load starts at 0
+    const start = performance.getEntriesByName("visit").at(-1)?.startTime ?? 0;
+    const seconds = (performance.now() - start) / 1000;
+    const remark = REMARKS.find(([from]) => seconds >= from)![1];
+    line.textContent = `You loaded this in ${seconds.toFixed(2)}s. ${remark}`;
+  });
+</script>
+
+<style>
+  /* Keeps its line before the number arrives */
+  p {
+    min-height: 1lh;
+    margin-bottom: 1.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

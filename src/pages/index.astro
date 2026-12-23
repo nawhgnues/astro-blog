@@ -1,7 +1,13 @@
 ---
-import "../styles/global.css";
 import RootLayout from "../layouts/RootLayout.astro";
+import AsciiPortrait from "../components/AsciiPortrait.astro";
+import ActingText from "../components/ActingText.astro";
+import Elastic from "../components/Elastic.astro";
+import LoadTime from "../components/LoadTime.astro";
+import XRay from "../components/XRay.astro";
+import PostList from "../components/PostList.astro";
 import { getEntry } from "astro:content";
+import { getPostsNewestFirst } from "@/lib/posts";
 
 const post = await getEntry({
   collection: "index",
@@ -14,35 +20,57 @@ if (!post) {
 
 const {
   title,
-  center,
   intro,
   points,
   "important-title": importantTitle,
 } = post.data;
+const latest = (await getPostsNewestFirst()).slice(0, 3);
 ---
 
-<RootLayout content={{ title, center }}>
-  <div>
-    <h1
-      class="scroll-m-20 text-2xl font-extrabold tracking-tight mb-3 lg:text-3xl"
-    >
-      {intro.greeting}
-    </h1>
-    <h1 class="scroll-m-20 text-3xl font-extrabold tracking-tight lg:text-4xl">
-      {intro.name}
-    </h1>
-    <p class="leading-7 [&:not(:first-child)]:my-6">
-      {intro.description}
-    </p>
+<RootLayout content={{ title }}>
+  <div class="lockup" data-elastic-scope>
+    <AsciiPortrait class="portrait" />
+    <Elastic text="nawhgnues" reversible />
+  </div>
 
-    <p class="text-muted-foreground">{importantTitle}</p>
+  <section class="row" data-xray="components/LoadTime.astro">
+    <p class="row-label">{intro.greeting}</p>
+    <div>
+      <LoadTime />
+      <h1>{intro.name}</h1>
+      <p><ActingText text={intro.description} /></p>
+    </div>
+  </section>
 
-    <ul class="my-6 ml-6 list-disc [&>li]:mt-2">
+  <section class="row" data-xray="components/ActingText.astro">
+    <h2 class="row-label">{importantTitle}</h2>
+    <ul>
       {
         points.map((point: string) => (
-          <li class="text-xs md:text-base">{point}</li>
+          <li>
+            <ActingText text={point} />
+          </li>
         ))
       }
     </ul>
-  </div>
+  </section>
+
+  <section class="row" data-xray="components/PostList.astro">
+    <h2 class="row-label">Latest</h2>
+    <PostList posts={latest} />
+  </section>
+  <XRay />
 </RootLayout>
+
+<style>
+  .lockup :global(.portrait) {
+    margin: 0 0 calc(var(--word-size, 0px) * -0.17) 1.5rem;
+  }
+  h1 {
+    margin-bottom: 0.25rem;
+    font-size: 1.25rem;
+  }
+  li + li {
+    margin-top: 0.4rem;
+  }
+</style>

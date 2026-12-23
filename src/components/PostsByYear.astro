@@ -1,0 +1,60 @@
+---
+import PostList from "./PostList.astro";
+import type { Post } from "@/lib/posts";
+
+interface Props {
+  /** Newest first */
+  posts: Post[];
+}
+const { posts } = Astro.props;
+const years = [...new Set(posts.map((p) => p.data.publishedDate.getUTCFullYear()))];
+---
+
+{
+  years.map((year, i) => (
+    <section
+      class="row"
+      data-xray={i ? "components/PostsByYear.astro" : "components/PostList.astro"}
+    >
+      <h2 class="row-label">{year}</h2>
+      <PostList
+        posts={posts.filter((p) => p.data.publishedDate.getUTCFullYear() === year)}
+        shortDate
+      />
+    </section>
+  ))
+}
+<div class="row keys">
+  <p class="row-label"></p>
+  <p><kbd>j</kbd> <kbd>k</kbd> to move, <kbd>enter</kbd> to read</p>
+</div>
+
+<script>
+  document.addEventListener("keydown", (e) => {
+    if ((e.key !== "j" && e.key !== "k") || e.metaKey || e.ctrlKey || e.altKey)
+      return;
+    const posts = [...document.querySelectorAll<HTMLElement>(".post")];
+    if (!posts.length) return;
+    const at = posts.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "j" ? at + 1 : Math.max(at, 1) - 1;
+    posts[Math.min(next, posts.length - 1)].focus();
+  });
+</script>
+
+<style>
+  .keys {
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  kbd {
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--border);
+    font: inherit;
+    color: var(--foreground);
+  }
+  @media (hover: none) {
+    .keys {
+      display: none;
+    }
+  }
+</style>

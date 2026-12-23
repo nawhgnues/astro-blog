@@ -11,6 +11,5 @@ export const indexCollection = defineCollection({
     }),
     "important-title": z.string(),
     points: z.array(z.string()),
-    center: z.boolean(),
   }),
 });

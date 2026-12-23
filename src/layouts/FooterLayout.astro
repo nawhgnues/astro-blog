@@ -2,28 +2,53 @@
 import { Github, Mail, LibraryBig } from "lucide-react";
 ---
 
-<footer class="w-full">
-  <ul class="flex gap-5">
-    <li class="text-xs transition-all hover:opacity-60">
+<footer data-xray="layouts/FooterLayout.astro">
+  <ul class="flex gap-2">
+    <li>
       <a
         href="https://github.com/nawhgnues"
         target="_blank"
-        rel="noopener noreferrer"><Github /></a
+        rel="noopener noreferrer"
+        aria-label="GitHub"><Github className="size-5" aria-hidden="true" /></a
       >
     </li>
-    <li class="text-xs transition-all hover:opacity-60">
+    <li>
       <a
         href="mailto:seungdang123@gmail.com"
         target="_blank"
-        rel="noopener noreferrer"><Mail /></a
+        rel="noopener noreferrer"
+        aria-label="Email"><Mail className="size-5" aria-hidden="true" /></a
       >
     </li>
-    <li class="text-xs transition-all hover:opacity-60">
+    <li>
       <a
         href="https://nawhgnues.vercel.app/blog/ja"
         target="_blank"
-        rel="noopener noreferrer"><LibraryBig /></a
+        rel="noopener noreferrer"
+        aria-label="Previous blog"><LibraryBig className="size-5" aria-hidden="true" /></a
       >
     </li>
   </ul>
 </footer>
+
+<style>
+  footer {
+    width: 100%;
+    max-width: var(--column);
+    margin-inline: auto;
+    padding: 5rem calc(var(--gutter) - 0.75rem) 1.5rem;
+  }
+  ul {
+    gap: 0;
+  }
+  a {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    color: var(--muted-foreground);
+  }
+  a:hover {
+    color: var(--foreground);
+  }
+</style>

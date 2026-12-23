@@ -2,7 +2,8 @@
 import "../styles/global.css";
 import HeaderLayout from "./HeaderLayout.astro";
 import FooterLayout from "./FooterLayout.astro";
-import { ClientRouter, slide } from "astro:transitions";
+import ClickFx from "../components/ClickFx.astro";
+import { ClientRouter } from "astro:transitions";
 const { content } = Astro.props;
 ---
 
@@ -28,6 +29,9 @@ const { content } = Astro.props;
       attributeFilter: ["class"],
     });
   }
+  document.addEventListener("astro:before-preparation", () => {
+    performance.mark("visit");
+  });
   document.addEventListener("astro:after-swap", () => {
     const isDark = getThemePreference() === "dark";
     document.documentElement.classList[isDark ? "add" : "remove"]("dark");
@@ -42,15 +46,12 @@ const { content } = Astro.props;
     <title>{content.title}</title>
     <ClientRouter />
   </head>
-  <body transition:animate={slide({ duration: "0.4s" })}>
-    <div class="min-h-screen flex flex-col gap-10 p-10 h-full">
-      <HeaderLayout />
-      <main
-        class={`flex flex-1 ${content.center ? "justify-center items-center" : ""}`}
-      >
-        <slot />
-      </main>
-      <FooterLayout />
-    </div>
+  <body>
+    <HeaderLayout />
+    <main>
+      <slot />
+    </main>
+    <FooterLayout />
+    <ClickFx />
   </body>
 </html>

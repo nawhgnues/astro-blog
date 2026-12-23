@@ -4,7 +4,6 @@ export const experienceCollection = defineCollection({
   type: "content",
   schema: z.object({
     title: z.string(),
-    center: z.boolean(),
     sections: z.object({
       education: z.object({
         heading: z.string(),

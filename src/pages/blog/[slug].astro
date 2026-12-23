@@ -1,45 +1,210 @@
 ---
 import type { GetStaticPaths } from "astro";
-import type { CollectionEntry } from "astro:content";
-import { getCollection } from "astro:content";
 import RootLayout from "@/layouts/RootLayout.astro";
+import PostList from "@/components/PostList.astro";
+import { formatDate, getPostsNewestFirst, postLang, type Post } from "@/lib/posts";
 
 type Props = {
-  post: CollectionEntry<"blog">;
+  post: Post;
+  next: Post;
 };
 
 export const getStaticPaths = (async () => {
-  const blogPosts = await getCollection("blog");
+  const posts = await getPostsNewestFirst();
 
-  return blogPosts.map((post: any) => ({
+  return posts.map((post, i) => ({
     params: { slug: post.slug },
-    props: { post },
+    props: { post, next: posts[(i + 1) % posts.length] },
   }));
 }) satisfies GetStaticPaths;
 
-const { post } = Astro.props;
-const { Content } = await post.render();
-const { title, tags } = post.data;
+const { post, next } = Astro.props;
+const { Content, headings } = await post.render();
+const { title, publishedDate, tags } = post.data;
+const langOf = ({ data }: Post) => postLang(data.title + data.description);
+
+const topDepth = Math.min(...headings.map((h) => h.depth));
+const toc = headings
+  .filter((h) => h.depth === topDepth)
+  .map(({ slug, text }) => ({
+    slug,
+    text: text.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "").trim(),
+  }));
 ---
 
-<RootLayout content={{ title: `${title} | nawhgnues`, center: true }}>
-  <article
-    class="prose dark:prose-invert
-  prose-h1:font-bold prose-h1:text-xl prose-p:text-justify prose-img:rounded-xl"
-  >
-    <h3>{title}</h3>
-    <Content />
-    <div class="flex gap-2 mt-2">
-      {
-        tags?.map((tag: string) => (
-          <a
-            href={`/blog/tag/${tag}`}
-            class="text-xs transition-all hover:text-slate-800 dark:hover:text-slate-300 underline"
-          >
-            #{tag}
-          </a>
-        ))
-      }
+<RootLayout content={{ title: `${title} | nawhgnues` }}>
+  <article>
+    <h1 lang={langOf(post)} transition:name={`post-${post.slug}`}>{title}</h1>
+    <div class="row">
+      <aside>
+        <time datetime={publishedDate.toISOString()}
+          >{formatDate(publishedDate)}</time
+        >
+        <ul class="tags">
+          {
+            tags.map((tag) => (
+              <li>
+                <a href={`/blog/tag/${tag}`}>#{tag}</a>
+              </li>
+            ))
+          }
+        </ul>
+        {
+          toc.length > 1 && (
+            <nav aria-label="Table of contents" lang={langOf(post)}>
+              <ul>
+                {toc.map(({ slug, text }) => (
+                  <li>
+                    <a href={`#${slug}`}>{text}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )
+        }
+      </aside>
+      <div class="prose max-w-none" lang={langOf(post)}>
+        <Content />
+      </div>
     </div>
   </article>
+  <section class="row next">
+    <h2 class="row-label">Next post</h2>
+    <PostList posts={[next]} />
+  </section>
 </RootLayout>
+
+<script>
+  function init() {
+    const links = [
+      ...document.querySelectorAll<HTMLAnchorElement>("aside nav a"),
+    ];
+    const headings = links.map(
+      (a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))!,
+    );
+    const mark = () => {
+      const current = headings.findLastIndex(
+        (h) => h.getBoundingClientRect().top < 140,
+      );
+      links.forEach((a, i) =>
+        i === current
+          ? a.setAttribute("aria-current", "true")
+          : a.removeAttribute("aria-current"),
+      );
+    };
+    const page = new AbortController();
+    if (links.length) {
+      mark();
+      addEventListener("scroll", mark, { passive: true, signal: page.signal });
+    }
+    document.addEventListener("astro:before-swap", () => page.abort(), {
+      once: true,
+    });
+
+    document.querySelectorAll<HTMLElement>(".prose pre").forEach((pre) => {
+      const code = pre.innerText;
+      const frame = document.createElement("div");
+      frame.className = "code";
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "copy";
+      copy.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(code);
+        copy.textContent = "copied";
+        setTimeout(() => (copy.textContent = "copy"), 1500);
+      });
+      pre.replaceWith(frame);
+      frame.append(pre, copy);
+    });
+  }
+  document.addEventListener("astro:page-load", init);
+</script>
+
+<style>
+  h1 {
+    font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.125rem);
+    text-wrap: balance;
+  }
+  .row {
+    margin-top: 2.5rem;
+  }
+  aside {
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  aside a:hover,
+  aside a[aria-current] {
+    color: var(--foreground);
+  }
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+  nav {
+    display: none;
+  }
+  .next {
+    margin-top: 5rem;
+  }
+  .prose > :global(:first-child),
+  .prose > :global(:first-child > :first-child) {
+    margin-top: 0;
+  }
+  .prose :global(:is(h2, h3, h4) + .code pre) {
+    margin-top: 0;
+  }
+  .prose :global(:is(h2, h3, h4)) {
+    scroll-margin-top: 2rem;
+  }
+  .prose :global(.code) {
+    position: relative;
+  }
+  .prose :global(.code button) {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    padding: 0.2rem 0.6rem;
+    background: #161616;
+    color: #a3a3a3;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+  .prose :global(.code button:hover) {
+    color: #fff;
+  }
+  @media (hover: hover) {
+    .prose :global(.code button) {
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .prose :global(.code:is(:hover, :focus-within) button) {
+      opacity: 1;
+    }
+  }
+  @media (max-width: 39.99rem) {
+    aside,
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 1rem;
+    }
+    aside {
+      margin-bottom: 1.5rem;
+    }
+  }
+  @media (min-width: 40rem) {
+    /* Date, tags and contents stay in view while reading */
+    aside {
+      position: sticky;
+      top: 2rem;
+      align-self: start;
+    }
+    nav {
+      display: block;
+      margin-top: 2rem;
+    }
+    nav li {
+      padding-block: 0.2rem;
+      line-height: 1.5;
+    }
+  }
+</style>

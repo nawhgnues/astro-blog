@@ -1,7 +1,7 @@
 ---
-import "../styles/global.css";
 import RootLayout from "../layouts/RootLayout.astro";
-import { AccordionComponent } from "@/components/Accordion";
+import XRay from "../components/XRay.astro";
+import Elastic from "../components/Elastic.astro";
 import { getEntry } from "astro:content";
 
 const post = await getEntry({
@@ -13,77 +13,149 @@ if (!post) {
   throw new Error("experience.mdx not found");
 }
 
-const { title, center, sections } = post.data;
+const { title, sections } = post.data;
+const { education, certifications, experience } = sections;
+
+const projects = experience.projects.map(({ title, description }) => ({
+  title,
+  skills: description.split(", "),
+}));
+const allSkills = projects.flatMap((project) => project.skills);
+const isShared = (skill: string) =>
+  allSkills.filter((other) => other === skill).length > 1;
 ---
 
-<RootLayout content={{ title, center }}>
-  <div class="flex flex-col gap-5">
-    <!-- Educations -->
-    <h3
-      class="scroll-m-20 border-b pb-2 text-2xl font-semibold tracking-tight first:mt-0"
-    >
-      {sections.education.heading}
-    </h3>
-    {
-      sections.education.items.map(
-        (edu: { school: string; description: string }) => (
-          <>
-            <h4 class="scroll-m-20 text-xl font-semibold tracking-tight">
-              {edu.school}
-            </h4>
-            <p class="text-muted-foreground text-sm md:text-base">
-              {edu.description}
-            </p>
-          </>
-        )
-      )
-    }
+<RootLayout content={{ title }}>
+  <h1>
+    <span class="sr-only">experience</span>
+    <Elastic text="experience" />
+  </h1>
 
-    <!-- Certifications -->
-    <h3
-      class="scroll-m-20 border-b pb-2 text-2xl font-semibold tracking-tight first:mt-0"
-    >
-      {sections.certifications.heading}
-    </h3>
-    {
-      sections.certifications.items.map(
-        (cert: { title: string; description: string }) => (
-          <>
-            <h4 class="scroll-m-20 text-base font-semibold tracking-tight">
-              {cert.title}
-            </h4>
-            <p class="text-muted-foreground text-sm md:text-base">
-              {cert.description}
-            </p>
-          </>
-        )
-      )
-    }
+  <!-- TODO: 多数の会社履歴が表示されるように修正 -->
+  <section class="row" data-xray="pages/experience.astro">
+    <h2 class="row-label">{experience.heading}</h2>
+    <div>
+      <h3>{experience.company}</h3>
+      <p>{experience.description}</p>
+      <ul class="projects">
+        {
+          projects.map(({ title, skills }) => (
+            <li data-project>
+              <h4>{title}</h4>
+              <p>
+                {skills.map((skill, i) => (
+                  <>
+                    {i > 0 && ", "}
+                    {isShared(skill) ? (
+                      <button type="button" data-skill={skill} aria-pressed="false">{skill}</button>
+                    ) : (
+                      skill
+                    )}
+                  </>
+                ))}
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
 
-    <!-- Experiences -->
-    <!-- TODO: 多数の会社履歴が表示されるように修正 -->
-    <h3
-      class="scroll-m-20 border-b pb-2 text-2xl font-semibold tracking-tight first:mt-0"
-    >
-      {sections.experience.heading}
-    </h3>
-    <h4 class="scroll-m-20 text-base font-semibold tracking-tight">
-      {sections.experience.company}
-    </h4>
-    <p class="text-muted-foreground text-sm md:text-base">
-      {sections.experience.description}
-    </p>
+  <section class="row">
+    <h2 class="row-label">{education.heading}</h2>
+    <ul>
+      {
+        education.items.map((edu) => (
+          <li>
+            <h3>{edu.school}</h3>
+            <p>{edu.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
 
-    {
-      sections.experience.projects.map(
-        (project: { title: string; description: string }) => (
-          <AccordionComponent
-            title={project.title}
-            description={project.description}
-            client:load
-          />
-        )
-      )
-    }
-  </div>
+  <section class="row">
+    <h2 class="row-label">{certifications.heading}</h2>
+    <ul>
+      {
+        certifications.items.map((cert) => (
+          <li>
+            <h3>{cert.title}</h3>
+            <p>{cert.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+  <XRay />
 </RootLayout>
+
+<script>
+  // Point at a shared skill to see which projects used it; click to keep it
+  let pinned: string | undefined;
+
+  function show(skill: string | undefined) {
+    document.querySelectorAll<HTMLElement>("[data-project]").forEach((project) => {
+      const buttons = [...project.querySelectorAll<HTMLElement>("[data-skill]")];
+      const match = buttons.some((b) => b.dataset.skill === skill);
+      project.classList.toggle("is-quiet", skill !== undefined && !match);
+      buttons.forEach((b) => {
+        b.classList.toggle("is-on", b.dataset.skill === skill);
+        b.setAttribute("aria-pressed", String(b.dataset.skill === pinned));
+      });
+    });
+  }
+  const skillOf = (e: Event) =>
+    (e.target as Element).closest?.<HTMLElement>("[data-skill]")?.dataset.skill;
+
+  document.addEventListener("pointerover", (e) => {
+    if (e.pointerType === "mouse") show(skillOf(e) ?? pinned);
+  });
+  document.addEventListener("click", (e) => {
+    const skill = skillOf(e);
+    pinned = skill === pinned ? undefined : skill;
+    show(pinned);
+  });
+  document.addEventListener("astro:after-swap", () => {
+    pinned = undefined;
+  });
+</script>
+
+<style>
+  h3,
+  h4 {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.75;
+  }
+  h4 {
+    font-weight: 500;
+  }
+  li + li {
+    margin-top: 1.25rem;
+  }
+  .projects {
+    margin-top: 2rem;
+  }
+  p {
+    font-size: 0.9375rem;
+    color: var(--muted-foreground);
+  }
+  li {
+    transition: opacity 0.25s;
+  }
+  .is-quiet {
+    opacity: 0.25;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted 1.5px;
+    text-underline-offset: 0.25em;
+  }
+  .is-on {
+    color: var(--foreground);
+    text-decoration: underline solid 2px;
+  }
+</style>

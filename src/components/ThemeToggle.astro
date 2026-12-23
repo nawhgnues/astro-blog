@@ -1,0 +1,68 @@
+---
+import { Moon, Sun } from "lucide-react";
+---
+
+<button
+  type="button"
+  class="theme-toggle"
+  data-theme-toggle
+  aria-label="Toggle dark mode"
+>
+  <Sun className="size-5 dark:hidden" aria-hidden="true" />
+  <Moon className="hidden size-5 dark:block" aria-hidden="true" />
+</button>
+
+<script>
+  const root = document.documentElement;
+  const flip = () => root.classList.toggle("dark");
+  let latest: ViewTransition;
+
+  document.addEventListener("click", (e) => {
+    const button = (e.target as Element).closest("[data-theme-toggle]");
+    if (!button) return;
+    if (
+      !document.startViewTransition ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return flip();
+
+    // The new theme spreads out from the button
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.dataset.themeFlip = "";
+    const transition = (latest = document.startViewTransition(flip));
+    transition.ready.then(
+      () =>
+        root.animate(
+          {
+            clipPath: [
+              `circle(0 at ${x}px ${y}px)`,
+              `circle(${radius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 400,
+            easing: "cubic-bezier(0.5, 0, 0.2, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        ),
+      () => {}, // skipped by a second click
+    );
+    transition.finished.finally(() => {
+      if (latest === transition) delete root.dataset.themeFlip;
+    });
+  });
+</script>
+
+<style>
+  .theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-right: -0.75rem;
+    cursor: pointer;
+  }
+</style>

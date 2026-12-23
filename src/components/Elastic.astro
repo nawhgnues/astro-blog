@@ -1,0 +1,270 @@
+---
+interface Props {
+  text: string;
+  reversible?: boolean;
+}
+const { text, reversible = false } = Astro.props;
+const Tag = reversible ? "button" : "span";
+---
+
+<Tag
+  class="elastic"
+  data-elastic
+  data-xray="components/Elastic.astro"
+  data-reversible={reversible ? "" : undefined}
+  type={reversible ? "button" : undefined}
+  aria-label={reversible
+    ? `${text} (${[...text].reverse().join("")} backwards)`
+    : undefined}
+  >{
+    [...text].map((char) => <span class="letter" aria-hidden="true">{char}</span>)
+  }</Tag
+>
+
+<script>
+  const STRETCH_PERCENTS = [50, 100, 150];
+  const FONT_WEIGHTS = [640, 900];
+  const MAX_SIZE = 48;
+  const NARROWEST_REST = 0.22;
+  const WIDEST_REST = 0.5;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n));
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const ease = (t: number) =>
+    t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2;
+
+  function setup(root: HTMLElement): () => void {
+    const abort = new AbortController();
+    const { signal } = abort;
+    const letters = [...root.querySelectorAll<HTMLElement>(".letter")];
+    const n = letters.length;
+    const reversible = "reversible" in root.dataset;
+
+    const PROBE = 200;
+    root.style.setProperty("--size", `${PROBE}px`);
+    const advances = letters.map(() => STRETCH_PERCENTS.map(() => [0, 0]));
+    STRETCH_PERCENTS.forEach((width, w) =>
+      FONT_WEIGHTS.forEach((weight, g) => {
+        letters.forEach((el) => {
+          el.style.fontStretch = `${width}%`;
+          el.style.fontWeight = `${weight}`;
+        });
+        letters.forEach((el, i) => {
+          advances[i][w][g] = el.offsetWidth / PROBE;
+        });
+      }),
+    );
+    const advanceEm = (i: number, stretch01: number, weight01: number) => {
+      const at = clamp(stretch01) * 2;
+      const w = Math.min(1, Math.floor(at));
+      const near = (k: number) => mix(advances[i][k][0], advances[i][k][1], weight01);
+      return mix(near(w), near(w + 1), at - w);
+    };
+
+    let size = 0;
+    let base = 0.5;
+    let line = 0;
+    let pointer: number | null = null;
+    let reversed = reversible && !reduce.matches;
+    let turn = reversed ? 1 : 0;
+    const boost = letters.map(() => 0);
+    const centers = letters.map(() => 0);
+    let raf = 0;
+    let last = 0;
+
+    const total = (width: number) =>
+      letters.reduce((sum, _, i) => sum + advanceEm(i, width, 0), 0);
+
+    function fit() {
+      root.style.width = "100%";
+      const room = root.clientWidth;
+      base = NARROWEST_REST;
+      for (let t = NARROWEST_REST; t <= WIDEST_REST && total(t) * MAX_SIZE < room; t += 0.01) base = t;
+      size = Math.min(MAX_SIZE, room / total(base));
+      line = total(base) * size;
+      root.style.setProperty("--size", `${size}px`);
+      root.style.width = `${line}px`;
+      const scope = root.closest<HTMLElement>("[data-elastic-scope]");
+      scope?.style.setProperty("--word-size", `${size}px`);
+    }
+
+    const widthOf = (i: number, squeeze: number) =>
+      clamp(mix(base + squeeze, 1, boost[i]));
+
+    function solveSqueeze() {
+      let lo = -1;
+      let hi = 1;
+      for (let k = 0; k < 16; k++) {
+        const mid = (lo + hi) / 2;
+        const sum = letters.reduce(
+          (s, _, i) => s + advanceEm(i, widthOf(i, mid), boost[i]),
+          0,
+        );
+        if (sum * size > line) hi = mid;
+        else lo = mid;
+      }
+      return lo;
+    }
+
+    function render() {
+      const squeeze = solveSqueeze();
+      const widths = letters.map((_, i) => widthOf(i, squeeze));
+      const spans = letters.map((_, i) => advanceEm(i, widths[i], boost[i]) * size);
+
+      const forward: number[] = [];
+      const backward: number[] = [];
+      for (let i = 0, x = 0; i < n; x += spans[i++]) forward[i] = x;
+      for (let i = n - 1, x = 0; i >= 0; x += spans[i--]) backward[i] = x;
+
+      letters.forEach((el, i) => {
+        const p = ease(clamp(turn * 1.5 - (i / n) * 0.5));
+        const x = mix(forward[i], backward[i], p);
+        const travel = backward[i] - forward[i];
+        const y =
+          -Math.sin(Math.PI * p) *
+          Math.sign(Math.round(travel)) *
+          size *
+          0.32;
+        centers[i] = x + spans[i] / 2;
+        el.style.fontStretch = `${mix(50, 150, widths[i])}%`;
+        el.style.fontWeight = `${mix(FONT_WEIGHTS[0], FONT_WEIGHTS[1], boost[i])}`;
+        el.style.transform = `translate(${x}px, ${y}px)`;
+      });
+    }
+
+    function frame(now: number) {
+      raf = 0;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      let moving = false;
+
+      const reach = line * 0.13;
+      letters.forEach((_, i) => {
+        const goal =
+          pointer === null
+            ? 0
+            : Math.exp(-(((pointer - centers[i]) / reach) ** 2));
+        const next = mix(boost[i], goal, 1 - Math.exp(-dt * 9));
+        if (Math.abs(goal - next) > 0.002) moving = true;
+        boost[i] = Math.abs(goal - next) > 0.002 ? next : goal;
+      });
+      const goal = reversed ? 1 : 0;
+      if (turn !== goal) {
+        moving = true;
+        turn = clamp(turn + Math.sign(goal - turn) * (dt / 1.1));
+      }
+      render();
+      if (moving) wake();
+    }
+    function wake() {
+      if (raf || signal.aborted) return;
+      if (performance.now() - last > 50) last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+
+    fit();
+    render();
+    root.dataset.ready = "";
+
+    let width = innerWidth;
+    addEventListener(
+      "resize",
+      () => {
+        if (innerWidth === width) return;
+        width = innerWidth;
+        fit();
+        render();
+      },
+      { signal },
+    );
+    if (!reduce.matches) {
+      root.addEventListener(
+        "pointermove",
+        (e) => {
+          pointer = e.clientX - root.getBoundingClientRect().left;
+          wake();
+        },
+        { signal },
+      );
+      for (const type of ["pointerleave", "pointercancel"])
+        root.addEventListener(
+          type,
+          () => {
+            pointer = null;
+            wake();
+          },
+          { signal },
+        );
+    }
+    if (reversible) {
+      const intro = setTimeout(() => {
+        reversed = false;
+        wake();
+      }, 1100);
+      signal.addEventListener("abort", () => clearTimeout(intro));
+      root.addEventListener(
+        "click",
+        () => {
+          clearTimeout(intro);
+          reversed = !reversed;
+          if (reduce.matches) turn = reversed ? 1 : 0;
+          wake();
+        },
+        { signal },
+      );
+    }
+    return () => {
+      abort.abort();
+      cancelAnimationFrame(raf);
+    };
+  }
+
+  let cleanups: (() => void)[] = [];
+  function init() {
+    cleanups.forEach((fn) => fn());
+    cleanups = [...document.querySelectorAll<HTMLElement>("[data-elastic]")].map(
+      setup,
+    );
+  }
+  document.fonts.load('900 100px "Anybody Variable"').then(init, init);
+  // Before the new page is captured, so the word morphs at its final size
+  document.addEventListener("astro:after-swap", init);
+</script>
+
+<style is:global>
+  .elastic {
+    --size: 3rem;
+    position: relative;
+    display: block;
+    height: calc(var(--size) * 0.98);
+    max-width: 100%;
+    font-family: var(--font-latin);
+    font-size: var(--size);
+    line-height: 1;
+    text-align: left;
+    white-space: nowrap;
+    user-select: none;
+    touch-action: pan-y;
+  }
+  button.elastic {
+    cursor: pointer;
+  }
+  .letter {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    will-change: transform;
+  }
+  @media (scripting: enabled) {
+    .elastic:not([data-ready]) {
+      visibility: hidden;
+    }
+  }
+  @media (scripting: none) {
+    .letter {
+      position: static;
+      display: inline;
+    }
+  }
+</style>
